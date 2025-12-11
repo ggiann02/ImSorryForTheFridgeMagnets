@@ -1,13 +1,86 @@
+// Add event listeners for '+' button and input box
+window.addEventListener('DOMContentLoaded', () => {
+    const addBtn = document.getElementById('addMagnetBtn');
+    const inputOverlay = document.getElementById('inputOverlay');
+    const input = document.getElementById('magnetInput');
+    const btn = document.getElementById('magnetInputBtn');
+
+    if (addBtn && inputOverlay && input && btn) {
+        addBtn.addEventListener('click', () => {
+            inputOverlay.style.display = 'flex';
+            setTimeout(() => input.focus(), 100);
+        });
+        inputOverlay.addEventListener('click', (e) => {
+            if (e.target === inputOverlay) {
+                inputOverlay.style.display = 'none';
+            }
+        });
+        btn.addEventListener('click', () => {
+            addMagnetsFromInput(input.value);
+            input.value = '';
+            inputOverlay.style.display = 'none';
+        });
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                addMagnetsFromInput(input.value);
+                input.value = '';
+                inputOverlay.style.display = 'none';
+            }
+        });
+    }
+});
+
+function addMagnetsFromInput(sentence) {
+    if (!sentence.trim()) return;
+    const wordList = sentence.trim().split(/\s+/);
+    for (let word of wordList) {
+        if (word) {
+            // Place new magnets randomly in the middle third of the canvas
+            let randomX = random(width * 0.2, width * 0.8 - 100);
+            let randomY = random(height * 0.2, height * 0.8);
+            words.push(new Word(word, randomX, randomY, 'custom'));
+        }
+    }
+}
+function mousePressed() {
+    if (showingOverlay) {
+        // Handle overlay word dragging
+        for (let i = overlayWords.length - 1; i >= 0; i--) {
+            if (overlayWords[i].isMouseOver()) {
+                overlayDragging = overlayWords[i];
+                overlayDragging.startDrag();
+                // Move dragged word to end of array (top layer)
+                overlayWords.splice(i, 1);
+                overlayWords.push(overlayDragging);
+                break;
+            }
+        }
+    } else {
+        // Handle main page word dragging
+        for (let i = words.length - 1; i >= 0; i--) {
+            if (words[i].isMouseOver() && !words[i].isFalling) {
+                dragging = words[i];
+                dragging.startDrag();
+                // Move dragged word to end of array (top layer)
+                words.splice(i, 1);
+                words.push(dragging);
+                break;
+            }
+        }
+    }
+}
 let csvData = [];
 let words = [];
 let dragging = null;
 let csvLoaded = false;
+
 
 let overlayWords = [];
 let overlayDragging = null;
 let overlayCanvas;
 let mainCanvas;
 let showingOverlay = true;
+
 
 let overlayFalling = false;
 let overlayFallIndex = 0;
@@ -53,6 +126,9 @@ function waitForOverlayWordsToDisappear() {
         textSize(14);
         textFont('Times New Roman, monospace');
         loadCSV();
+        // Show '+' button
+        const addBtn = document.getElementById('addMagnetBtn');
+        if (addBtn) addBtn.style.display = 'flex';
     }
 }
 
@@ -74,7 +150,9 @@ class Word {
         this.opacity = 255;
         this.fadeSpeed = 3;
         this.rotation = radians(random(-5, 5));
-        
+
+        this.isHovered = false;
+        this.isClicked = false;
     }
     
 display() {
@@ -95,15 +173,35 @@ display() {
         }
     }
 
+    // Smooth scale transition
+    if (this._scaleVal === undefined) this._scaleVal = 1;
+    let targetScale = 1;
+    if (this.isClicked) {
+        targetScale = 1.22;
+    } else if (this.isHovered) {
+        targetScale = 1.15;
+    }
+    // Smoothly interpolate scale
+    this._scaleVal += (targetScale - this._scaleVal) * 0.18;
+    let scaleVal = this._scaleVal;
+
+    // More blurred shadow
+    let shadowAlpha = this.isFalling ? this.opacity * 0.2 : 50;
+    let shadowY = this.isClicked ? 7 : this.isHovered ? 5 : 3;
+    let shadowBlur = this.isClicked ? 16 : this.isHovered ? 12 : 8;
+    if (this.isClicked) shadowAlpha = 100;
+    else if (this.isHovered) shadowAlpha = 80;
+
     push();
     let cx = this.x + this.width/2 - 5;
     let cy = this.y - 3 + this.height/2;
     translate(cx, cy);
     rotate(this.rotation);
+    scale(scaleVal);
 
-    fill(0, 0, 0, this.isFalling ? this.opacity * 0.2 : 50);
+    fill(0, 0, 0, shadowAlpha);
     noStroke();
-    rect(-this.width/2 + 3, -this.height/2 + 3, this.width, this.height + 8);
+    rect(-this.width/2 + 3, -this.height/2 + shadowY, this.width, this.height + shadowBlur);
 
     fill(250, 248, 240, this.opacity); 
     stroke(0, 0, 0, this.opacity); 
@@ -234,6 +332,7 @@ function createWordsFromCSV() {
 // }
 
 
+
 function setup() {
     overlayCanvas = createCanvas(windowWidth, windowHeight);
     overlayCanvas.parent('overlayCanvas');
@@ -281,29 +380,40 @@ function handleResize() {
 }
 
 function draw() {
+    // Draw horizontal gradient background
+    function drawDoubleHorizontalGradient(cDark, cLight) {
+        for (let x = 0; x < width; x++) {
+            let inter;
+            if (x < width / 2) {
+                inter = map(x, 0, width / 2, 0, 1);
+                let c = lerpColor(cDark, cLight, inter);
+                stroke(c);
+                line(x, 0, x, height);
+            } else {
+                inter = map(x, width / 2, width, 0, 1);
+                let c = lerpColor(cLight, cDark, inter);
+                stroke(c);
+                line(x, 0, x, height);
+            }
+        }
+    }
+
+    let colorDark = color('#454545');
+    let colorLight = color('#d1d1d1');
+    drawDoubleHorizontalGradient(colorDark, colorLight);
+
     if (showingOverlay) {
-        // Draw overlay
-        background(200, 200, 200);
-        
         // Update and display overlay words
+        let overlayHovering = false;
         for (let word of overlayWords) {
+            word.isHovered = word.isMouseOver();
+            word.isClicked = word.isDragging;
+            if (word.isHovered) overlayHovering = true;
             word.drag();
             word.display();
         }
-        
-        // Update cursor for overlay
-        let hovering = false;
-        for (let word of overlayWords) {
-            if (word.isMouseOver()) {
-                hovering = true;
-                break;
-            }
-        }
-        cursor(hovering ? HAND : ARROW);
+        cursor(overlayHovering ? HAND : ARROW);
     } else {
-        // Draw main page
-        background(200, 200, 200);
-        
         // Show loading message if CSV isn't loaded yet
         if (!csvLoaded) {
             fill(50);
@@ -311,62 +421,16 @@ function draw() {
             textSize(24);
             return;
         }
-        
-        // Show message if no words loaded
-        if (words.length === 0) {
-            fill(50);
-            textAlign(CENTER, CENTER);
-            textSize(18);
-            return;
-        }
-        
         words = words.filter(word => word.isVisible());
-        
+        let mainHovering = false;
         for (let word of words) {
+            word.isHovered = word.isMouseOver() && !word.isFalling;
+            word.isClicked = word.isDragging;
+            if (word.isHovered) mainHovering = true;
             word.drag();
             word.display();
         }
-        
-        // Change cursor when hovering over words
-        let hovering = false;
-        for (let word of words) {
-            if (word.isMouseOver() && !word.isFalling) { // Don't allow interaction with falling words
-                hovering = true;
-                break;
-            }
-        }
-        cursor(hovering ? HAND : ARROW);
-    }
-}
-
-// Mouse interaction
-function mousePressed() {
-    if (showingOverlay) {
-        // Handle overlay word dragging
-        for (let i = overlayWords.length - 1; i >= 0; i--) {
-            if (overlayWords[i].isMouseOver()) {
-                overlayDragging = overlayWords[i];
-                overlayDragging.startDrag();
-                
-                // Move dragged word to end of array (top layer)
-                overlayWords.splice(i, 1);
-                overlayWords.push(overlayDragging);
-                break;
-            }
-        }
-    } else {
-        // Handle main page word dragging
-        for (let i = words.length - 1; i >= 0; i--) {
-            if (words[i].isMouseOver() && !words[i].isFalling) { // Don't allow dragging falling words
-                dragging = words[i];
-                dragging.startDrag();
-                
-                // Move dragged word to end of array (top layer)
-                words.splice(i, 1);
-                words.push(dragging);
-                break;
-            }
-        }
+        cursor(mainHovering ? HAND : ARROW);
     }
 }
 
